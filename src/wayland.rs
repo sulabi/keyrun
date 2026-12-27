@@ -2,7 +2,10 @@ use anyhow::{Context, Result, ensure};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
-    seat::{Capability, SeatHandler, SeatState},
+    seat::{
+        Capability, SeatHandler, SeatState,
+        keyboard::{KeyEvent, KeyboardHandler, Keysym, Modifiers, RawModifiers},
+    },
     shell::{
         WaylandSurface,
         wlr_layer::{
@@ -10,13 +13,17 @@ use smithay_client_toolkit::{
             LayerSurfaceConfigure,
         },
     },
-    shm::{Shm, ShmHandler, slot::SlotPool},
+    shm::{
+        Shm, ShmHandler,
+        slot::{Buffer, SlotPool},
+    },
 };
 use tracing::debug;
 use wayland_client::{
-    Connection, Dispatch, QueueHandle,
+    Connection, Dispatch, EventQueue, QueueHandle,
     globals::{GlobalList, GlobalListContents, registry_queue_init},
     protocol::{
+        wl_keyboard::WlKeyboard,
         wl_output::{Transform, WlOutput},
         wl_registry::WlRegistry,
         wl_seat::WlSeat,
@@ -25,7 +32,7 @@ use wayland_client::{
     },
 };
 
-pub fn create_overlay() -> Result<()> {
+pub fn create_overlay() -> Result<Overlay> {
     let conn = Connection::connect_to_env().context("Failed not connect to wayland env")?;
     debug!("Connected to wayland");
 
@@ -76,17 +83,35 @@ pub fn create_overlay() -> Result<()> {
     queue.roundtrip(&mut state)?;
     debug!("Committed overlay buffer to layer");
 
-    ensure!(
-        state.seats.seats().any(|seat| {
-            state
-                .seats
-                .info(&seat)
-                .is_some_and(|info| info.has_keyboard)
-        }),
-        "Seat does not include keyboard input"
-    );
+    let seat = state
+        .seats
+        .seats()
+        .find(|seat| state.seats.info(seat).is_some_and(|info| info.has_keyboard))
+        .context("Seat does not include keyboard")?;
 
-    Ok(())
+    let _keyboard = state.seats.get_keyboard(&qh, &seat, None)?;
+
+    Ok(Overlay {
+        state,
+        queue,
+        _layer: layer,
+        _buffer: buffer,
+        _keyboard,
+    })
+}
+
+pub struct Overlay {
+    queue: EventQueue<WaylandState>,
+    state: WaylandState,
+
+    _layer: LayerSurface,
+    _buffer: Buffer,
+    _keyboard: WlKeyboard,
+}
+impl Overlay {
+    pub fn next_key(&mut self) -> Result<Option<KeyEvent>> {
+        self.state.next_key(&mut self.queue)
+    }
 }
 
 struct WaylandState {
@@ -96,6 +121,8 @@ struct WaylandState {
 
     shm: Shm,
     seats: SeatState,
+
+    first_key: Option<KeyEvent>,
 }
 impl WaylandState {
     fn new(globals: &GlobalList, qh: &QueueHandle<Self>, shm: Shm) -> Self {
@@ -106,7 +133,17 @@ impl WaylandState {
 
             shm,
             seats: SeatState::new(globals, qh),
+
+            first_key: None,
         }
+    }
+
+    fn next_key(&mut self, queue: &mut EventQueue<Self>) -> Result<Option<KeyEvent>> {
+        while self.first_key.is_none() && !self.closed {
+            queue.blocking_dispatch(self)?;
+        }
+
+        Ok(self.first_key.take())
     }
 }
 
@@ -158,6 +195,71 @@ impl SeatHandler for WaylandState {
         _qh: &QueueHandle<Self>,
         _seat: WlSeat,
         _capability: Capability,
+    ) {
+    }
+}
+
+impl KeyboardHandler for WaylandState {
+    fn enter(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: &WlSurface,
+        _: u32,
+        _: &[u32],
+        _: &[Keysym],
+    ) {
+    }
+
+    fn leave(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: &WlSurface,
+        _: u32,
+    ) {
+    }
+    fn press_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        key: KeyEvent,
+    ) {
+        if !self.closed {
+            self.first_key.get_or_insert(key);
+        }
+    }
+    fn repeat_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn release_key(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: KeyEvent,
+    ) {
+    }
+    fn update_modifiers(
+        &mut self,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+        _: &WlKeyboard,
+        _: u32,
+        _: Modifiers,
+        _: RawModifiers,
+        _: u32,
     ) {
     }
 }

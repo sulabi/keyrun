@@ -1,5 +1,5 @@
 use anyhow::Result;
-use tracing::Level;
+use tracing::{Level, info};
 use tracing_subscriber::FmtSubscriber;
 
 mod wayland;
@@ -10,7 +10,9 @@ fn main() -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber).expect("Setting default subscriber failed");
 
-    wayland::create_overlay()?;
+    let mut overlay = wayland::create_overlay()?;
+    let next_key = overlay.next_key()?;
+    info!("keypress = {:?}", &next_key);
 
     Ok(())
 }
