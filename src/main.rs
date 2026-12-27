@@ -1,4 +1,7 @@
 use anyhow::{Context, Result, ensure};
+use smithay_client_toolkit::shell::wlr_layer::{
+    LayerShell, LayerShellHandler, LayerSurface, LayerSurfaceConfigure,
+};
 use tracing::{Level, debug};
 use tracing_subscriber::FmtSubscriber;
 use wayland_client::{
@@ -16,7 +19,7 @@ fn main() -> Result<()> {
     let conn = Connection::connect_to_env().context("Could not connect to wayland env")?;
     debug!("Connected to wayland");
 
-    let (globals, _queue) =
+    let (globals, queue) =
         registry_queue_init::<WaylandState>(&conn).context("Failed to read wayland registry")?;
 
     let contents = globals.contents();
@@ -27,10 +30,29 @@ fn main() -> Result<()> {
         );
     }
 
+    let _layer_shell =
+        LayerShell::bind(&globals, &queue.handle()).context("Failed to bind layer_shell")?;
+
+    debug!("Bound layer shell");
+
     Ok(())
 }
 
 struct WaylandState;
+
+impl LayerShellHandler for WaylandState {
+    fn closed(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _layer: &LayerSurface) {}
+    fn configure(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _layer: &LayerSurface,
+        _configure: LayerSurfaceConfigure,
+        _serial: u32,
+    ) {
+    }
+}
+smithay_client_toolkit::delegate_dispatch2!(WaylandState);
 
 impl Dispatch<wl_registry::WlRegistry, GlobalListContents> for WaylandState {
     fn event(
