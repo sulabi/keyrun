@@ -2,6 +2,7 @@ use anyhow::{Context, Result, ensure};
 use smithay_client_toolkit::{
     compositor::{CompositorHandler, CompositorState},
     output::{OutputHandler, OutputState},
+    seat::{Capability, SeatHandler, SeatState},
     shell::{
         WaylandSurface,
         wlr_layer::{
@@ -18,6 +19,7 @@ use wayland_client::{
     protocol::{
         wl_output::{Transform, WlOutput},
         wl_registry::WlRegistry,
+        wl_seat::WlSeat,
         wl_shm,
         wl_surface::WlSurface,
     },
@@ -74,6 +76,16 @@ pub fn create_overlay() -> Result<()> {
     queue.roundtrip(&mut state)?;
     debug!("Committed overlay buffer to layer");
 
+    ensure!(
+        state.seats.seats().any(|seat| {
+            state
+                .seats
+                .info(&seat)
+                .is_some_and(|info| info.has_keyboard)
+        }),
+        "Seat does not include keyboard input"
+    );
+
     Ok(())
 }
 
@@ -83,6 +95,7 @@ struct WaylandState {
     closed: bool,
 
     shm: Shm,
+    seats: SeatState,
 }
 impl WaylandState {
     fn new(globals: &GlobalList, qh: &QueueHandle<Self>, shm: Shm) -> Self {
@@ -92,6 +105,7 @@ impl WaylandState {
             closed: false,
 
             shm,
+            seats: SeatState::new(globals, qh),
         }
     }
 }
@@ -116,6 +130,35 @@ impl LayerShellHandler for WaylandState {
     ) {
         self.configured = true;
         debug!(size = ?&_configure.new_size, "Layer surface configured");
+    }
+}
+
+impl SeatHandler for WaylandState {
+    fn seat_state(&mut self) -> &mut smithay_client_toolkit::seat::SeatState {
+        &mut self.seats
+    }
+    fn new_capability(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _seat: WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Keyboard {
+            debug!("Wayland seat has keyboard capability")
+        }
+    }
+
+    fn new_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: WlSeat) {}
+
+    fn remove_seat(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _seat: WlSeat) {}
+    fn remove_capability(
+        &mut self,
+        _conn: &Connection,
+        _qh: &QueueHandle<Self>,
+        _seat: WlSeat,
+        _capability: Capability,
+    ) {
     }
 }
 
