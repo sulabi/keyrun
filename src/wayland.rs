@@ -9,6 +9,7 @@ use smithay_client_toolkit::{
             LayerSurfaceConfigure,
         },
     },
+    shm::{Shm, ShmHandler, slot::SlotPool},
 };
 use tracing::debug;
 use wayland_client::{
@@ -17,6 +18,7 @@ use wayland_client::{
     protocol::{
         wl_output::{Transform, WlOutput},
         wl_registry::WlRegistry,
+        wl_shm,
         wl_surface::WlSurface,
     },
 };
@@ -53,13 +55,24 @@ pub fn create_overlay() -> Result<()> {
     layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
     layer.commit();
 
-    let mut state = WaylandState::new(&globals, &qh);
+    let shm = Shm::bind(&globals, &qh).context("Failed to bind shm")?;
+    let mut state = WaylandState::new(&globals, &qh, shm);
 
     while !state.configured && !state.closed {
         queue.blocking_dispatch(&mut state)?;
     }
 
     ensure!(state.configured, "Layer surface closed before configured");
+
+    let mut pool = SlotPool::new(4, &state.shm)?;
+    let (buffer, canvas) = pool.create_buffer(1, 1, 4, wl_shm::Format::Argb8888)?;
+    canvas.fill(0);
+
+    buffer.attach_to(layer.wl_surface())?;
+    layer.commit();
+
+    queue.roundtrip(&mut state)?;
+    debug!("Committed overlay buffer to layer");
 
     Ok(())
 }
@@ -68,14 +81,24 @@ struct WaylandState {
     outputs: OutputState,
     configured: bool,
     closed: bool,
+
+    shm: Shm,
 }
 impl WaylandState {
-    fn new(globals: &GlobalList, qh: &QueueHandle<Self>) -> Self {
+    fn new(globals: &GlobalList, qh: &QueueHandle<Self>, shm: Shm) -> Self {
         Self {
             outputs: OutputState::new(globals, qh),
             configured: false,
             closed: false,
+
+            shm,
         }
+    }
+}
+
+impl ShmHandler for WaylandState {
+    fn shm_state(&mut self) -> &mut Shm {
+        &mut self.shm
     }
 }
 
@@ -95,6 +118,7 @@ impl LayerShellHandler for WaylandState {
         debug!(size = ?&_configure.new_size, "Layer surface configured");
     }
 }
+
 impl Dispatch<WlRegistry, GlobalListContents> for WaylandState {
     fn event(
         _state: &mut Self,
