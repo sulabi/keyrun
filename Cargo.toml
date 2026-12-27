@@ -11,6 +11,8 @@ configfs = { version = "0.2.3", features = ["system-dirs"] }
 serde = { version = "1.0.229", features = ["derive"] }
 smithay-client-toolkit = "0.21.1"
 toml = "1.1.4"
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
 wayland-client = "0.31.15"
 
 [dev-dependencies.cargo-husky]
