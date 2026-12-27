@@ -8,10 +8,10 @@ license = "MIT"
 [dependencies]
 anyhow = "1.0.104"
 configfs = { version = "0.2.3", features = ["system-dirs"] }
-evdev = "0.13.2"
 serde = { version = "1.0.229", features = ["derive"] }
+smithay-client-toolkit = "0.21.1"
 toml = "1.1.4"
-udev = "0.9.3"
+wayland-client = "0.31.15"
 
 [dev-dependencies.cargo-husky]
 version = "1"
